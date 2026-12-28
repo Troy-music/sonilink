@@ -1,6 +1,7 @@
 #include "common/LockFreeRingBuffer.h"
 #include "common/SonilinkProtocol.h"
 #include "net/StreamingServer.h"
+#include "net/UpdateChecker.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -209,9 +210,20 @@ static void testEndToEndStreaming() {
               << pktLen << " byte packet, " << hdr.frameCount << " frames)\n";
 }
 
+static void testUpdateVersionLogic() {
+    assert(UpdateChecker::normalizeVersion("v1.2.3") == "1.2.3");
+    assert(UpdateChecker::isNewerVersion("v1.2.0", "1.1.0"));
+    assert(UpdateChecker::isNewerVersion("1.1.1", "1.1.0"));
+    assert(UpdateChecker::isNewerVersion("2.0.0", "1.9.9"));
+    assert(!UpdateChecker::isNewerVersion("1.1.0", "1.1.0"));
+    assert(!UpdateChecker::isNewerVersion("1.0.9", "1.1.0"));
+    std::cout << "[PASS] UpdateChecker semantic version comparison\n";
+}
+
 int main() {
     testRingBuffer();
     testSecurityHelpers();
+    testUpdateVersionLogic();
     testEndToEndStreaming();
     std::cout << "ALL SONILINK TESTS PASSED.\n";
     return 0;

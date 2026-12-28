@@ -44,6 +44,7 @@ private:
     void handleCommand(WORD ctrlId, WORD notifyCode);
     void copyPairingCodeToClipboard();
     void disconnectSelectedClient();
+    void checkForUpdates();
     void updateMeterAndStatus();
 
     static std::wstring utf8ToWide(const std::string& s);
@@ -91,6 +92,7 @@ private:
     HWND m_grpAdvanced = nullptr;
     HWND m_chkDiscovery = nullptr;
     HWND m_chkLocalOnly = nullptr;
+    HWND m_btnCheckUpdates = nullptr;
 
     HWND m_lblAnnouncement = nullptr;
 

@@ -1,5 +1,7 @@
 package com.sonilink.app;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -7,6 +9,7 @@ import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import java.util.ArrayList;
@@ -20,6 +23,9 @@ public class MainActivity extends AppCompatActivity implements SonilinkClient.Ca
     private EditText editHost;
     private EditText editCode;
     private Button btnConnect;
+    private Button btnCheckUpdates;
+
+    private static final String APP_VERSION = "1.1.0";
 
     private SonilinkClient client;
     private ArrayAdapter<SonilinkClient.DiscoveredServer> adapter;
@@ -36,8 +42,35 @@ public class MainActivity extends AppCompatActivity implements SonilinkClient.Ca
         btnDiscover = findViewById(R.id.btnDiscover);
         listServers = findViewById(R.id.listServers);
         editHost    = findViewById(R.id.editHost);
-        editCode    = findViewById(R.id.editCode);
-        btnConnect  = findViewById(R.id.btnConnect);
+        editCode        = findViewById(R.id.editCode);
+        btnConnect      = findViewById(R.id.btnConnect);
+        btnCheckUpdates = findViewById(R.id.btnCheckUpdates);
+
+        btnCheckUpdates.setOnClickListener(v -> {
+            btnCheckUpdates.setEnabled(false);
+            announce("Checking for updates...");
+            UpdateChecker.checkAsync(APP_VERSION, result -> runOnUiThread(() -> {
+                btnCheckUpdates.setEnabled(true);
+                if (!result.success) {
+                    announce(result.errorMessage);
+                } else if (result.updateAvailable) {
+                    String msg = "Sonilink update available: version " + result.latestVersion
+                            + " (you have " + result.currentVersion + ").";
+                    announce(msg);
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Update Available")
+                            .setMessage(msg + "\n\nWould you like to download the new version?")
+                            .setPositiveButton("Download", (d, w) -> {
+                                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(result.downloadUrl));
+                                startActivity(intent);
+                            })
+                            .setNegativeButton("Later", null)
+                            .show();
+                } else {
+                    announce("Sonilink is up to date (version " + result.currentVersion + ").");
+                }
+            }));
+        });
 
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, servers);
         listServers.setAdapter(adapter);

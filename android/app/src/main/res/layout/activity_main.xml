@@ -107,9 +107,25 @@
             android:id="@+id/btnConnect"
             android:layout_width="match_parent"
             android:layout_height="60dp"
+            android:layout_marginBottom="12dp"
             android:text="@string/btn_connect"
             android:textSize="18sp"
             android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnCheckUpdates"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginBottom="14dp"
+            android:text="@string/btn_check_updates"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/developer_credit"
+            android:textSize="13sp" />
 
     </LinearLayout>
 </ScrollView>

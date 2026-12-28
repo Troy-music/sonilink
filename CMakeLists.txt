@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(Sonilink
-    VERSION 1.0.0
-    DESCRIPTION "Sonilink - Accessible Real-Time Audio Streaming VST3 Plugin for REAPER"
+    VERSION 1.1.0
+    DESCRIPTION "Sonilink - Accessible Real-Time Audio Streaming VST3 Plugin for REAPER by Troy Torres"
     LANGUAGES C CXX
 )
 
@@ -22,6 +22,8 @@ option(SONILINK_SKIP_VST3_VALIDATOR "Skip running VST3 validator automatically p
 add_library(sonilink_core STATIC
     src/net/StreamingServer.cpp
     src/net/StreamingServer.h
+    src/net/UpdateChecker.cpp
+    src/net/UpdateChecker.h
     src/common/SonilinkIds.h
     src/common/SonilinkProtocol.h
     src/common/LockFreeRingBuffer.h
@@ -36,6 +38,7 @@ if(WIN32)
         ws2_32
         bcrypt
         iphlpapi
+        winhttp
     )
 endif()
 

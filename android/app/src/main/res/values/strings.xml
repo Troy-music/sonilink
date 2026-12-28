@@ -6,6 +6,8 @@
     <string name="btn_discover">Scan Local Network</string>
     <string name="btn_connect">Connect</string>
     <string name="btn_disconnect">Disconnect</string>
+    <string name="btn_check_updates">Check for Updates</string>
+    <string name="developer_credit">v1.1.0 • Developer: Troy Torres</string>
     <string name="hint_host">Studio IP address (e.g. 192.168.1.50)</string>
     <string name="hint_code">6-digit pairing code</string>
     <string name="label_discovered">Discovered Studios</string>

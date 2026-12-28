@@ -2,10 +2,12 @@
 #include "plugin/SonilinkEffect.h"
 #include "common/SonilinkIds.h"
 #include "common/SonilinkProtocol.h"
+#include "net/UpdateChecker.h"
 
 #include <commctrl.h>
 #include <initguid.h>
 #include <oleacc.h>
+#include <shellapi.h>
 #include <UIAutomation.h>
 
 #include <algorithm>
@@ -20,9 +22,10 @@ namespace Sonilink {
 namespace {
 
 constexpr int kViewWidth  = 540;
-constexpr int kViewHeight = 560;
+constexpr int kViewHeight = 602;
 constexpr UINT_PTR kRefreshTimerId = 1001;
 constexpr UINT WM_SONILINK_ANNOUNCE = WM_APP + 42;
+constexpr UINT WM_SONILINK_UPDATE_RESULT = WM_APP + 43;
 constexpr wchar_t kWindowClassName[] = L"SonilinkVST3NativeViewClass";
 
 // Control IDs
@@ -40,6 +43,7 @@ enum CtrlId : WORD {
     IDC_CHK_DISCOVERY     = 1011,
     IDC_CHK_LOCAL_ONLY    = 1012,
     IDC_LBL_ANNOUNCEMENT  = 1013,
+    IDC_BTN_CHECK_UPDATES = 1014,
 };
 
 bool g_classRegistered = false;
@@ -264,9 +268,9 @@ void SonilinkView::createControls() {
         280, 18, 240, 22, m_hwnd, nullptr, hInst, nullptr);
     setFont(m_lblStatusBadge, m_fontBold);
 
-    m_lblTagline = CreateWindowExW(0, L"STATIC", L"Your Studio. Your Sound. Anywhere.",
+    m_lblTagline = CreateWindowExW(0, L"STATIC", L"Your Studio. Your Sound. Anywhere.  |  v1.1.0 by Troy Torres",
         WS_CHILD | WS_VISIBLE | SS_LEFT,
-        16, 42, 480, 20, m_hwnd, nullptr, hInst, nullptr);
+        16, 42, 508, 20, m_hwnd, nullptr, hInst, nullptr);
     setFont(m_lblTagline, m_fontRegular);
 
     // 1. Connection & Pairing group
@@ -418,14 +422,14 @@ void SonilinkView::createControls() {
         L"Disconnects the selected device from the Sonilink audio stream.");
 
     // 5. Advanced Settings group
-    m_grpAdvanced = CreateWindowExW(0, L"BUTTON", L"Advanced Settings",
+    m_grpAdvanced = CreateWindowExW(0, L"BUTTON", L"Advanced Settings & Updates",
         WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
-        14, 490, 512, 42, m_hwnd, nullptr, hInst, nullptr);
+        14, 490, 512, 82, m_hwnd, nullptr, hInst, nullptr);
     setFont(m_grpAdvanced, m_fontBold);
 
     m_chkDiscovery = CreateWindowExW(0, L"BUTTON", L"Automatic Device &Discovery",
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-        28, 506, 220, 22, m_hwnd, (HMENU)(UINT_PTR)IDC_CHK_DISCOVERY, hInst, nullptr);
+        28, 512, 220, 22, m_hwnd, (HMENU)(UINT_PTR)IDC_CHK_DISCOVERY, hInst, nullptr);
     setFont(m_chkDiscovery, m_fontRegular);
     setControlAccessibleNameAndHelp(m_chkDiscovery,
         L"Automatic Device Discovery",
@@ -433,16 +437,24 @@ void SonilinkView::createControls() {
 
     m_chkLocalOnly = CreateWindowExW(0, L"BUTTON", L"&Local Network Only (Recommended)",
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-        262, 506, 250, 22, m_hwnd, (HMENU)(UINT_PTR)IDC_CHK_LOCAL_ONLY, hInst, nullptr);
+        262, 512, 250, 22, m_hwnd, (HMENU)(UINT_PTR)IDC_CHK_LOCAL_ONLY, hInst, nullptr);
     setFont(m_chkLocalOnly, m_fontRegular);
     setControlAccessibleNameAndHelp(m_chkLocalOnly,
         L"Local Network Only",
         L"Restricts connections to private local Wi-Fi and LAN addresses for security.");
 
+    m_btnCheckUpdates = CreateWindowExW(0, L"BUTTON", L"Check for &Updates (Alt+U)",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+        28, 538, 220, 26, m_hwnd, (HMENU)(UINT_PTR)IDC_BTN_CHECK_UPDATES, hInst, nullptr);
+    setFont(m_btnCheckUpdates, m_fontRegular);
+    setControlAccessibleNameAndHelp(m_btnCheckUpdates,
+        L"Check for Updates",
+        L"Checks the official public Sonilink GitHub Releases page for a newer version.");
+
     // 6. Screen Reader Live Status Line
     m_lblAnnouncement = CreateWindowExW(0, L"STATIC", L"Ready. Press Start Streaming to begin.",
         WS_CHILD | WS_VISIBLE | SS_LEFT,
-        16, 536, 508, 20, m_hwnd, (HMENU)(UINT_PTR)IDC_LBL_ANNOUNCEMENT, hInst, nullptr);
+        16, 576, 508, 20, m_hwnd, (HMENU)(UINT_PTR)IDC_LBL_ANNOUNCEMENT, hInst, nullptr);
     setFont(m_lblAnnouncement, m_fontRegular);
     setControlAccessibleNameAndHelp(m_lblAnnouncement, L"Status Notification", L"Latest Sonilink status message.");
     setLiveRegionPolite(m_lblAnnouncement);
@@ -653,9 +665,28 @@ void SonilinkView::handleCommand(WORD ctrlId, WORD notifyCode) {
             }
             break;
 
+        case IDC_BTN_CHECK_UPDATES:
+            if (notifyCode == BN_CLICKED) {
+                checkForUpdates();
+            }
+            break;
+
         default:
             break;
     }
+}
+
+void SonilinkView::checkForUpdates() {
+    if (m_btnCheckUpdates) EnableWindow(m_btnCheckUpdates, FALSE);
+    m_lastAnnouncement.clear();
+    announceToScreenReader("Checking for updates...");
+
+    HWND targetHwnd = m_hwnd;
+    UpdateChecker::checkAsync(kPluginVersion, [targetHwnd](const UpdateCheckResult& res) {
+        if (!targetHwnd || !IsWindow(targetHwnd)) return;
+        auto* copy = new UpdateCheckResult(res);
+        PostMessageW(targetHwnd, WM_SONILINK_UPDATE_RESULT, 0, reinterpret_cast<LPARAM>(copy));
+    });
 }
 
 LRESULT CALLBACK SonilinkView::WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -691,6 +722,34 @@ LRESULT CALLBACK SonilinkView::WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LP
                 }
                 if (!msgToSpeak.empty()) {
                     self->announceToScreenReader(msgToSpeak);
+                }
+                return 0;
+            }
+
+            case WM_SONILINK_UPDATE_RESULT: {
+                auto* res = reinterpret_cast<UpdateCheckResult*>(lParam);
+                if (self->m_btnCheckUpdates) EnableWindow(self->m_btnCheckUpdates, TRUE);
+                if (res) {
+                    self->m_lastAnnouncement.clear();
+                    if (!res->success) {
+                        self->announceToScreenReader(res->errorMessage);
+                    } else if (res->updateAvailable) {
+                        std::string msg = "Sonilink update available: version " + res->latestVersion +
+                                          " (you have " + res->currentVersion + ").";
+                        self->announceToScreenReader(msg);
+                        std::wstring prompt = utf8ToWide(
+                            msg + "\n\nWould you like to open the download page in your browser?");
+                        if (MessageBoxW(hwnd, prompt.c_str(), L"Sonilink Update Available",
+                                        MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+                            std::string openUrl = res->installerUrl.empty() ? res->releaseUrl : res->installerUrl;
+                            std::wstring wUrl = utf8ToWide(openUrl);
+                            ShellExecuteW(hwnd, L"open", wUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                        }
+                    } else {
+                        self->announceToScreenReader(
+                            "Sonilink is up to date (version " + res->currentVersion + ").");
+                    }
+                    delete res;
                 }
                 return 0;
             }

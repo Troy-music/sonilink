@@ -1,8 +1,8 @@
 ; Sonilink Windows VST3 Installer (Inno Setup 6)
 #define MyAppName "Sonilink"
-#define MyAppVersion "1.0.0"
-#define MyAppPublisher "Sonilink Audio"
-#define MyAppURL "https://sonilink.audio"
+#define MyAppVersion "1.1.0"
+#define MyAppPublisher "Troy Torres"
+#define MyAppURL "https://github.com/Troy-music/sonilink"
 #define BuildVst3Path "..\build\VST3\Release\Sonilink.vst3"
 
 [Setup]
@@ -29,14 +29,15 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#BuildVst3Path}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\README.md"; DestDir: "{commonpf}\Sonilink"; Flags: ignoreversion isreadme
+Source: "..\README.txt"; DestDir: "{commonpf}\Sonilink"; Flags: ignoreversion isreadme
+Source: "..\LICENSE"; DestDir: "{commonpf}\Sonilink"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Sonilink User Guide"; Filename: "{commonpf}\Sonilink\README.md"
+Name: "{group}\Sonilink User Guide"; Filename: "{commonpf}\Sonilink\README.txt"
 Name: "{group}\Uninstall Sonilink"; Filename: "{uninstallexe}"
 
 [Messages]
-WelcomeLabel2=This will install Sonilink {#MyAppVersion} (Accessible Real-Time Audio Streaming VST3 Plugin for REAPER) into your 64-bit VST3 plugins folder.%n%n"Your Studio. Your Sound. Anywhere."
+WelcomeLabel2=This will install Sonilink {#MyAppVersion} (Accessible Real-Time Audio Streaming VST3 Plugin for REAPER) by Troy Torres into your 64-bit VST3 plugins folder.%n%n"Your Studio. Your Sound. Anywhere."
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);
