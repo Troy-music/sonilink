@@ -2,7 +2,7 @@
   SONILINK - User Guide
   "Your Studio. Your Sound. Anywhere."
   Developer: Troy Torres
-  Version:   1.1.0
+  Version:   1.2.0
   Website:   https://github.com/Troy-music/sonilink
   License:   Open Source (MIT License)
 ========================================================================
@@ -23,7 +23,7 @@ delays, or interrupts your master output.
 1. HOW TO INSTALL
 -----------------
 On Windows (REAPER Plugin):
-  1. Run Sonilink-VST3-Setup-1.1.0-x64.exe.
+  1. Run Sonilink-VST3-Setup-1.2.0-x64.exe.
   2. Click Next to install Sonilink into your VST3 plugins folder.
      (The installer also allows Sonilink on your private home Wi-Fi
      network so your phone can find your computer.)
@@ -31,7 +31,7 @@ On Windows (REAPER Plugin):
      (Options > Preferences > Plug-ins > VST > Re-scan).
 
 On Android (Companion App):
-  1. Copy Sonilink-Android-1.1.0-release-signed.apk to your phone.
+  1. Copy Sonilink-Android-1.2.0-release-signed.apk to your phone.
   2. Open the file and tap Install.
   3. Make sure your phone is connected to the SAME Wi-Fi network as
      your Windows computer.

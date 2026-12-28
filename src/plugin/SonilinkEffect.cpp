@@ -229,14 +229,14 @@ void SonilinkEffect::applyParameterChange(ParamID id, ParamValue value) {
             int idx = static_cast<int>(std::lround(value * 2.0));
             if (idx < 0) idx = 0;
             if (idx > 2) idx = 2;
-            m_server.setQualityPreset(static_cast<QualityPreset>(idx));
+            m_server.setQualityPresetFromAudioThread(static_cast<QualityPreset>(idx));
             break;
         }
         case kParamDiscoveryEnabled:
-            m_server.setDiscoveryEnabled(value >= 0.5);
+            m_server.setDiscoveryEnabledFromAudioThread(value >= 0.5);
             break;
         case kParamLocalOnly:
-            m_server.setLocalOnly(value >= 0.5);
+            m_server.setLocalOnlyFromAudioThread(value >= 0.5);
             break;
         default:
             break;

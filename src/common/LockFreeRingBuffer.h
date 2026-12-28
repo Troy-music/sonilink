@@ -35,6 +35,9 @@ public:
         }
 
         m_writePos.store(w + toWrite, std::memory_order_release);
+        if (toWrite < numFrames) {
+            m_droppedFrames.fetch_add(numFrames - toWrite, std::memory_order_relaxed);
+        }
         return toWrite;
     }
 
@@ -56,10 +59,24 @@ public:
         return toRead;
     }
 
+    // Network thread: discard up to maxFrames oldest frames without copying.
+    size_t discard(size_t maxFrames) noexcept {
+        const size_t r = m_readPos.load(std::memory_order_relaxed);
+        const size_t w = m_writePos.load(std::memory_order_acquire);
+        const size_t available = w - r;
+        const size_t toSkip = (maxFrames < available) ? maxFrames : available;
+        m_readPos.store(r + toSkip, std::memory_order_release);
+        return toSkip;
+    }
+
     size_t availableFrames() const noexcept {
         const size_t w = m_writePos.load(std::memory_order_acquire);
         const size_t r = m_readPos.load(std::memory_order_acquire);
         return w - r;
+    }
+
+    uint64_t droppedFrames() const noexcept {
+        return m_droppedFrames.load(std::memory_order_relaxed);
     }
 
     void clear() noexcept {
@@ -80,6 +97,7 @@ private:
     std::vector<float> m_buffer;
     alignas(64) std::atomic<size_t> m_writePos;
     alignas(64) std::atomic<size_t> m_readPos;
+    alignas(64) std::atomic<uint64_t> m_droppedFrames{0};
 };
 
 } // namespace Sonilink

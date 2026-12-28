@@ -25,7 +25,7 @@ public class MainActivity extends AppCompatActivity implements SonilinkClient.Ca
     private Button btnConnect;
     private Button btnCheckUpdates;
 
-    private static final String APP_VERSION = "1.1.0";
+    private static final String APP_VERSION = "1.2.0";
 
     private SonilinkClient client;
     private ArrayAdapter<SonilinkClient.DiscoveredServer> adapter;
@@ -75,7 +75,7 @@ public class MainActivity extends AppCompatActivity implements SonilinkClient.Ca
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, servers);
         listServers.setAdapter(adapter);
 
-        client = new SonilinkClient(this);
+        client = new SonilinkClient(getApplicationContext(), this);
 
         listServers.setOnItemClickListener((parent, view, position, id) -> {
             SonilinkClient.DiscoveredServer s = servers.get(position);

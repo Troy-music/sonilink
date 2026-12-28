@@ -58,14 +58,25 @@ public:
     void stop();
     bool isRunning() const noexcept { return m_running.load(); }
 
-    // Configuration
+    // Configuration (UI/control thread)
     void setHostSampleRate(double sampleRate) noexcept;
     void setQualityPreset(QualityPreset preset);
-    QualityPreset getQualityPreset() const noexcept { return m_quality.load(); }
+    QualityPreset getQualityPreset() const noexcept { return m_quality.load(std::memory_order_relaxed); }
     void setDiscoveryEnabled(bool enabled);
-    bool isDiscoveryEnabled() const noexcept { return m_discoveryEnabled.load(); }
+    bool isDiscoveryEnabled() const noexcept { return m_discoveryEnabled.load(std::memory_order_relaxed); }
     void setLocalOnly(bool localOnly);
-    bool isLocalOnly() const noexcept { return m_localOnly.load(); }
+    bool isLocalOnly() const noexcept { return m_localOnly.load(std::memory_order_relaxed); }
+
+    // Real-time audio-thread safe configuration (lock-free, allocation-free, no callbacks)
+    void setQualityPresetFromAudioThread(QualityPreset preset) noexcept {
+        m_quality.store(preset, std::memory_order_relaxed);
+    }
+    void setDiscoveryEnabledFromAudioThread(bool enabled) noexcept {
+        m_discoveryEnabled.store(enabled, std::memory_order_relaxed);
+    }
+    void setLocalOnlyFromAudioThread(bool localOnly) noexcept {
+        m_localOnly.store(localOnly, std::memory_order_relaxed);
+    }
 
     // Custom port overrides (useful for unit tests)
     void setPorts(uint16_t discoveryPort, uint16_t controlPort, uint16_t audioPort);

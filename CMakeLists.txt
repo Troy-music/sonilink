@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(Sonilink
-    VERSION 1.1.0
+    VERSION 1.2.0
     DESCRIPTION "Sonilink - Accessible Real-Time Audio Streaming VST3 Plugin for REAPER by Troy Torres"
     LANGUAGES C CXX
 )

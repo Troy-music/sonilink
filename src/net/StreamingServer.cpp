@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <limits>
 #include <sstream>
 
 #pragma comment(lib, "ws2_32.lib")
@@ -42,10 +43,60 @@ std::string bytesToHex(const uint8_t* data, size_t len) {
 }
 
 int16_t floatToPcm16(float sample) noexcept {
+    // Sanitize NaN / Inf to silence so bad upstream samples never crackle
+    if (!(sample == sample) || sample == std::numeric_limits<float>::infinity() ||
+        sample == -std::numeric_limits<float>::infinity()) {
+        return 0;
+    }
     if (sample > 1.0f) sample = 1.0f;
     else if (sample < -1.0f) sample = -1.0f;
-    return static_cast<int16_t>(sample * 32767.0f);
+    const float scaled = sample * 32767.0f;
+    return static_cast<int16_t>((scaled >= 0.0f) ? (scaled + 0.5f) : (scaled - 0.5f));
 }
+
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
+// Precision sleep helper using Windows high-resolution waitable timer (~1 ms accuracy)
+// instead of the default 15.6 ms system tick that causes bursty UDP packet jitter.
+class HighResTimer {
+public:
+    HighResTimer() {
+        m_handle = CreateWaitableTimerExW(
+            nullptr, nullptr,
+            CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+            TIMER_ALL_ACCESS);
+        if (!m_handle) {
+            m_handle = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+        }
+    }
+    ~HighResTimer() {
+        if (m_handle) {
+            CloseHandle(m_handle);
+            m_handle = nullptr;
+        }
+    }
+    HighResTimer(const HighResTimer&) = delete;
+    HighResTimer& operator=(const HighResTimer&) = delete;
+
+    void waitMs(double ms) const noexcept {
+        if (m_handle) {
+            LARGE_INTEGER due {};
+            // Relative time in negative 100-ns units
+            due.QuadPart = -static_cast<LONGLONG>(ms * 10000.0);
+            if (due.QuadPart >= 0) due.QuadPart = -10000;
+            if (SetWaitableTimer(m_handle, &due, 0, nullptr, nullptr, FALSE)) {
+                WaitForSingleObject(m_handle, static_cast<DWORD>(ms + 5.0));
+                return;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+private:
+    HANDLE m_handle = nullptr;
+};
 
 void closeSocketSafe(uintptr_t& sock) {
     if (sock != ~static_cast<uintptr_t>(0)) {
@@ -356,12 +407,18 @@ bool StreamingServer::start() {
     }
     m_listenSocket = static_cast<uintptr_t>(tcpSock);
 
-    // 2. Create UDP audio socket
+    // 2. Create UDP audio socket with enlarged send buffer & WMM/DSCP EF audio priority
     SOCKET audioSock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (audioSock == INVALID_SOCKET) {
         closeSocketSafe(m_listenSocket);
         emitNotification("Failed to start streaming server: could not create audio socket");
         return false;
+    }
+    {
+        int sndBuf = 262144; // 256 KB
+        setsockopt(audioSock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&sndBuf), sizeof(sndBuf));
+        int tos = 0xB8; // DSCP EF (46 << 2) for real-time audio QoS over Wi-Fi WMM
+        setsockopt(audioSock, IPPROTO_IP, IP_TOS, reinterpret_cast<const char*>(&tos), sizeof(tos));
     }
     sockaddr_in audioAddr {};
     audioAddr.sin_family = AF_INET;
@@ -627,6 +684,8 @@ void StreamingServer::handleControlClient(uintptr_t clientSock, std::string clie
     SOCKET sock = static_cast<SOCKET>(clientSock);
     DWORD timeoutMs = 5000;
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+    BOOL nodelay = TRUE;
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
 
     std::string nonce = generateRandomHex(16);
     std::string mySessionId;
@@ -658,7 +717,7 @@ void StreamingServer::handleControlClient(uintptr_t clientSock, std::string clie
                 std::ostringstream oss;
                 oss << "{\"ok\":true,\"nonce\":\"" << nonce << "\""
                     << ",\"serverName\":\"" << jsonEscape(m_serverName) << "\""
-                    << ",\"version\":\"1.0.0\"}";
+                    << ",\"version\":\"1.2.0\"}";
                 sendJsonLine(clientSock, oss.str());
             } else if (cmd == "pair") {
                 std::string proof = jsonGetString(line, "proof");
@@ -792,115 +851,204 @@ cleanup:
 }
 
 void StreamingServer::audioThreadFunc() {
+    // Raise streaming thread priority so audio packet pacing stays smooth under load
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+
+    HighResTimer timer;
     uint32_t sequence = 0;
-    std::vector<float> inputInterleaved(2048 * 2, 0.0f);
-    std::vector<uint8_t> packetBuf(sizeof(AudioPacketHeader) + 2048 * 4, 0);
 
-    double resampleAccum = 0.0;
+    // Pre-allocate all working buffers ONCE (zero heap allocations in the streaming loop)
+    constexpr size_t kMaxOutFramesPerPkt = 512;
+    constexpr size_t kMaxPullFrames = 2048;
+    std::vector<float> inputInterleaved(kMaxPullFrames * 2, 0.0f);
+    std::vector<uint8_t> pkt(sizeof(AudioPacketHeader) + kMaxOutFramesPerPkt * 2 * sizeof(int16_t), 0);
+
+    // Pre-allocated client snapshot vector
+    struct ClientTarget {
+        uint32_t tokenId;
+        uint32_t addrNet;
+        uint16_t port;
+    };
+    std::vector<ClientTarget> targets;
+    targets.reserve(kMaxClients);
+
+    // Anti-aliased fractional resampler state
+    double resamplePhase = 0.0;
     float prevL = 0.0f, prevR = 0.0f;
+    float aaSumL = 0.0f, aaSumR = 0.0f;
+    int aaCount = 0;
+    double lastRatio = 1.0;
 
-    while (m_running.load()) {
-        size_t avail = m_ringBuffer.availableFrames();
-        if (avail < 128) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            continue;
-        }
+    // Output PCM staging ring (frames accumulated until we have an exact fixed-size packet)
+    constexpr size_t kOutQueueCap = 4096;
+    std::vector<int16_t> outQueue(kOutQueueCap * 2, 0);
+    size_t outQueueFrames = 0;
+    uint32_t lastOutSr = 0;
+    uint8_t lastChannels = 0;
 
-        QualityConfig qcfg = getQualityConfig(m_quality.load(std::memory_order_relaxed));
-        double hostSr = m_hostSampleRate.load(std::memory_order_relaxed);
-        uint32_t outSr = (qcfg.preset == QualityPreset::LowBandwidth)
+    auto nextSendTime = std::chrono::steady_clock::now();
+
+    while (m_running.load(std::memory_order_acquire)) {
+        const QualityConfig qcfg = getQualityConfig(m_quality.load(std::memory_order_relaxed));
+        const double hostSr = m_hostSampleRate.load(std::memory_order_relaxed);
+        const uint32_t outSr = (qcfg.preset == QualityPreset::LowBandwidth)
             ? 24000u
             : ((hostSr == 44100.0) ? 44100u : 48000u);
+        const uint8_t outCh = qcfg.channels;
+        const uint16_t pktFrames = qcfg.framesPerPacket;
+        const double ratio = hostSr / static_cast<double>(outSr);
 
-        double ratio = hostSr / static_cast<double>(outSr);
-        size_t maxFramesToPull = std::min<size_t>(avail, std::min<size_t>(2048, static_cast<size_t>(std::ceil(qcfg.framesPerPacket * ratio)) + 4));
+        // Reset staging queue cleanly if stream format changed on the fly
+        if (outSr != lastOutSr || outCh != lastChannels || std::fabs(ratio - lastRatio) > 0.0005) {
+            outQueueFrames = 0;
+            resamplePhase = 0.0;
+            prevL = 0.0f; prevR = 0.0f;
+            aaSumL = 0.0f; aaSumR = 0.0f;
+            aaCount = 0;
+            lastOutSr = outSr;
+            lastChannels = outCh;
+            lastRatio = ratio;
+            nextSendTime = std::chrono::steady_clock::now();
+        }
 
-        size_t pulled = m_ringBuffer.pop(inputInterleaved.data(), maxFramesToPull);
-        if (pulled == 0) continue;
-
-        // Snapshot authenticated clients
-        struct ClientTarget {
-            uint32_t tokenId;
-            uint32_t addrNet;
-            uint16_t port;
-        };
-        std::vector<ClientTarget> targets;
+        // Snapshot authenticated clients without heap allocation
+        targets.clear();
         {
             std::lock_guard<std::mutex> lock(m_stateMutex);
-            targets.reserve(m_clients.size());
             for (const auto& c : m_clients) {
                 targets.push_back({ c.tokenId, c.addrIpv4Net, c.udpPort });
             }
         }
+
         if (targets.empty()) {
-            // Drain ring buffer cleanly without sending
+            // Keep ring buffer fresh while idle so newly connected clients get live audio immediately
+            const size_t avail = m_ringBuffer.availableFrames();
+            if (avail > 0) {
+                m_ringBuffer.discard(avail);
+            }
+            outQueueFrames = 0;
+            resamplePhase = 0.0;
+            aaSumL = 0.0f; aaSumR = 0.0f; aaCount = 0;
+            timer.waitMs(2.0);
+            nextSendTime = std::chrono::steady_clock::now();
             continue;
         }
 
-        // Convert / resample to PCM16LE
-        int16_t* pcmOut = reinterpret_cast<int16_t*>(packetBuf.data() + sizeof(AudioPacketHeader));
-        uint16_t outFrames = 0;
+        // Cap ring-buffer latency to ~100 ms; if a stall caused buildup, skip smoothly to ~20 ms
+        const size_t maxLatencyFrames = static_cast<size_t>(hostSr * 0.10);
+        const size_t targetLatencyFrames = static_cast<size_t>(hostSr * 0.02);
+        const size_t avail = m_ringBuffer.availableFrames();
+        if (avail > maxLatencyFrames && avail > targetLatencyFrames) {
+            m_ringBuffer.discard(avail - targetLatencyFrames);
+            outQueueFrames = 0;
+            resamplePhase = 0.0;
+            aaSumL = 0.0f; aaSumR = 0.0f; aaCount = 0;
+        }
 
-        if (std::fabs(ratio - 1.0) < 0.001) {
-            for (size_t i = 0; i < pulled && outFrames < qcfg.framesPerPacket * 4; ++i) {
-                float l = inputInterleaved[i * 2];
-                float r = inputInterleaved[i * 2 + 1];
-                if (qcfg.channels == 1) {
-                    pcmOut[outFrames] = floatToPcm16(0.5f * (l + r));
-                } else {
-                    pcmOut[outFrames * 2]     = floatToPcm16(l);
-                    pcmOut[outFrames * 2 + 1] = floatToPcm16(r);
-                }
-                ++outFrames;
+        // Pull available input frames and convert/resample into outQueue
+        const size_t curAvail = m_ringBuffer.availableFrames();
+        const size_t neededOut = (outQueueFrames < pktFrames) ? (pktFrames - outQueueFrames) : 0;
+        if (curAvail > 0 && outQueueFrames < (kOutQueueCap - 64)) {
+            size_t maxToPull = std::min<size_t>(curAvail, kMaxPullFrames);
+            if (neededOut > 0) {
+                const size_t wantIn = static_cast<size_t>(std::ceil(neededOut * ratio)) + 2;
+                maxToPull = std::min<size_t>(maxToPull, std::max<size_t>(wantIn, 64));
             }
-        } else {
-            for (size_t i = 0; i < pulled && outFrames < qcfg.framesPerPacket * 4; ++i) {
-                float curL = inputInterleaved[i * 2];
-                float curR = inputInterleaved[i * 2 + 1];
-                while (resampleAccum < 1.0) {
-                    float t = static_cast<float>(resampleAccum);
-                    float l = prevL + (curL - prevL) * t;
-                    float r = prevR + (curR - prevR) * t;
-                    if (qcfg.channels == 1) {
-                        pcmOut[outFrames] = floatToPcm16(0.5f * (l + r));
-                    } else {
-                        pcmOut[outFrames * 2]     = floatToPcm16(l);
-                        pcmOut[outFrames * 2 + 1] = floatToPcm16(r);
+            const size_t pulled = m_ringBuffer.pop(inputInterleaved.data(), maxToPull);
+            if (pulled > 0) {
+                if (std::fabs(ratio - 1.0) < 0.0005) {
+                    // Unity sample rate: direct high-precision conversion
+                    for (size_t i = 0; i < pulled && outQueueFrames < kOutQueueCap; ++i) {
+                        const float l = inputInterleaved[i * 2];
+                        const float r = inputInterleaved[i * 2 + 1];
+                        if (outCh == 1) {
+                            outQueue[outQueueFrames] = floatToPcm16(0.5f * (l + r));
+                        } else {
+                            outQueue[outQueueFrames * 2]     = floatToPcm16(l);
+                            outQueue[outQueueFrames * 2 + 1] = floatToPcm16(r);
+                        }
+                        ++outQueueFrames;
                     }
-                    ++outFrames;
-                    resampleAccum += ratio;
+                } else if (ratio > 1.0) {
+                    // Downsampling (e.g. 96k->48k or 48k->24k): boxcar anti-aliasing average per output step
+                    for (size_t i = 0; i < pulled && outQueueFrames < kOutQueueCap; ++i) {
+                        aaSumL += inputInterleaved[i * 2];
+                        aaSumR += inputInterleaved[i * 2 + 1];
+                        ++aaCount;
+                        resamplePhase += 1.0;
+                        if (resamplePhase >= ratio) {
+                            const float inv = (aaCount > 0) ? (1.0f / static_cast<float>(aaCount)) : 0.0f;
+                            const float l = aaSumL * inv;
+                            const float r = aaSumR * inv;
+                            if (outCh == 1) {
+                                outQueue[outQueueFrames] = floatToPcm16(0.5f * (l + r));
+                            } else {
+                                outQueue[outQueueFrames * 2]     = floatToPcm16(l);
+                                outQueue[outQueueFrames * 2 + 1] = floatToPcm16(r);
+                            }
+                            ++outQueueFrames;
+                            resamplePhase -= ratio;
+                            aaSumL = 0.0f;
+                            aaSumR = 0.0f;
+                            aaCount = 0;
+                        }
+                    }
+                } else {
+                    // Upsampling (ratio < 1.0): smooth linear interpolation
+                    for (size_t i = 0; i < pulled && outQueueFrames < kOutQueueCap; ++i) {
+                        const float curL = inputInterleaved[i * 2];
+                        const float curR = inputInterleaved[i * 2 + 1];
+                        while (resamplePhase < 1.0 && outQueueFrames < kOutQueueCap) {
+                            const float t = static_cast<float>(resamplePhase);
+                            const float l = prevL + (curL - prevL) * t;
+                            const float r = prevR + (curR - prevR) * t;
+                            if (outCh == 1) {
+                                outQueue[outQueueFrames] = floatToPcm16(0.5f * (l + r));
+                            } else {
+                                outQueue[outQueueFrames * 2]     = floatToPcm16(l);
+                                outQueue[outQueueFrames * 2 + 1] = floatToPcm16(r);
+                            }
+                            ++outQueueFrames;
+                            resamplePhase += ratio;
+                        }
+                        resamplePhase -= 1.0;
+                        prevL = curL;
+                        prevR = curR;
+                    }
                 }
-                resampleAccum -= 1.0;
-                prevL = curL;
-                prevR = curR;
             }
         }
 
-        if (outFrames == 0) continue;
+        // Wait until we have a full fixed-size packet
+        if (outQueueFrames < pktFrames) {
+            timer.waitMs(1.0);
+            continue;
+        }
 
         SOCKET udpSock = static_cast<SOCKET>(m_audioSocket);
-        if (m_audioSocket == ~static_cast<uintptr_t>(0)) continue;
+        if (m_audioSocket == ~static_cast<uintptr_t>(0)) {
+            timer.waitMs(1.0);
+            continue;
+        }
 
-        // Chunk into MTU-safe packets (<= qcfg.framesPerPacket frames per packet)
-        uint16_t offset = 0;
-        while (offset < outFrames) {
-            uint16_t chunkFrames = std::min<uint16_t>(qcfg.framesPerPacket, outFrames - offset);
-            size_t payloadBytes = static_cast<size_t>(chunkFrames) * qcfg.channels * sizeof(int16_t);
-            size_t totalBytes = sizeof(AudioPacketHeader) + payloadBytes;
+        // Smooth packet pacing: send at most a couple packets per tick to prevent Wi-Fi bursts
+        const auto pktDuration = std::chrono::microseconds(
+            static_cast<int64_t>((static_cast<double>(pktFrames) * 1000000.0) / static_cast<double>(outSr)));
 
-            std::vector<uint8_t> pkt(totalBytes);
+        while (outQueueFrames >= pktFrames && m_running.load(std::memory_order_relaxed)) {
+            const size_t payloadBytes = static_cast<size_t>(pktFrames) * outCh * sizeof(int16_t);
+            const size_t totalBytes = sizeof(AudioPacketHeader) + payloadBytes;
+
             AudioPacketHeader hdr {};
             hdr.magic        = kAudioPacketMagic;
             hdr.sequence     = ++sequence;
             hdr.sampleRateHz = static_cast<uint16_t>(outSr);
-            hdr.channels     = qcfg.channels;
+            hdr.channels     = outCh;
             hdr.format       = kAudioFormatPCM16;
-            hdr.frameCount   = chunkFrames;
+            hdr.frameCount   = pktFrames;
             hdr.flags        = static_cast<uint16_t>(static_cast<int>(qcfg.preset) & 0x03);
 
-            std::memcpy(pkt.data() + sizeof(AudioPacketHeader),
-                        reinterpret_cast<const uint8_t*>(pcmOut) + offset * qcfg.channels * sizeof(int16_t),
-                        payloadBytes);
+            std::memcpy(pkt.data() + sizeof(AudioPacketHeader), outQueue.data(), payloadBytes);
 
             for (const auto& t : targets) {
                 hdr.tokenId = t.tokenId;
@@ -909,16 +1057,37 @@ void StreamingServer::audioThreadFunc() {
                 dst.sin_family = AF_INET;
                 dst.sin_addr.s_addr = t.addrNet;
                 dst.sin_port = htons(t.port);
-                int sent = sendto(udpSock, reinterpret_cast<const char*>(pkt.data()),
-                                  static_cast<int>(totalBytes), 0,
-                                  reinterpret_cast<sockaddr*>(&dst), sizeof(dst));
+                const int sent = sendto(udpSock, reinterpret_cast<const char*>(pkt.data()),
+                                        static_cast<int>(totalBytes), 0,
+                                        reinterpret_cast<sockaddr*>(&dst), sizeof(dst));
                 if (sent > 0) {
                     m_packetsSent.fetch_add(1, std::memory_order_relaxed);
                     m_bytesSent.fetch_add(static_cast<uint64_t>(sent), std::memory_order_relaxed);
                 }
             }
 
-            offset += chunkFrames;
+            // Shift remaining frames in staging queue down
+            const size_t remainingSamples = (outQueueFrames - pktFrames) * outCh;
+            if (remainingSamples > 0) {
+                std::memmove(outQueue.data(),
+                             outQueue.data() + static_cast<size_t>(pktFrames) * outCh,
+                             remainingSamples * sizeof(int16_t));
+            }
+            outQueueFrames -= pktFrames;
+
+            // Pace next packet gently if we have another queued up
+            const auto now = std::chrono::steady_clock::now();
+            if (now > nextSendTime + std::chrono::milliseconds(25)) {
+                nextSendTime = now;
+            } else {
+                nextSendTime += pktDuration;
+            }
+            if (outQueueFrames >= pktFrames) {
+                const auto waitUs = std::chrono::duration_cast<std::chrono::microseconds>(nextSendTime - now).count();
+                if (waitUs > 500) {
+                    timer.waitMs(static_cast<double>(waitUs) / 1000.0);
+                }
+            }
         }
     }
 }

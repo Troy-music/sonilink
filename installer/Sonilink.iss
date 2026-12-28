@@ -1,6 +1,6 @@
 ; Sonilink Windows VST3 Installer (Inno Setup 6)
 #define MyAppName "Sonilink"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "Troy Torres"
 #define MyAppURL "https://github.com/Troy-music/sonilink"
 #define BuildVst3Path "..\build\VST3\Release\Sonilink.vst3"
@@ -49,6 +49,7 @@ begin
     // Note: Windows Firewall rule allows local Wi-Fi streaming on private networks only
     Exec('netsh.exe', 'advfirewall firewall add rule name="Sonilink Audio Streaming (LAN)" dir=in action=allow protocol=TCP localport=45451 profile=private', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('netsh.exe', 'advfirewall firewall add rule name="Sonilink Audio Discovery (LAN)" dir=in action=allow protocol=UDP localport=45450 profile=private', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('netsh.exe', 'advfirewall firewall add rule name="Sonilink Audio Data (LAN)" dir=in action=allow protocol=UDP localport=45452 profile=private', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
 
@@ -60,5 +61,6 @@ begin
   begin
     Exec('netsh.exe', 'advfirewall firewall delete rule name="Sonilink Audio Streaming (LAN)"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('netsh.exe', 'advfirewall firewall delete rule name="Sonilink Audio Discovery (LAN)"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('netsh.exe', 'advfirewall firewall delete rule name="Sonilink Audio Data (LAN)"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
