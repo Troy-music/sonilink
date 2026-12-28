@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sonilink</string>
+    <string name="tagline">Your Studio. Your Sound. Anywhere.</string>
+    <string name="status_ready">Ready. Discover a studio or enter its IP address and pairing code.</string>
+    <string name="btn_discover">Scan Local Network</string>
+    <string name="btn_connect">Connect</string>
+    <string name="btn_disconnect">Disconnect</string>
+    <string name="hint_host">Studio IP address (e.g. 192.168.1.50)</string>
+    <string name="hint_code">6-digit pairing code</string>
+    <string name="label_discovered">Discovered Studios</string>
+    <string name="label_host">Studio IP Address</string>
+    <string name="label_code">Pairing Code</string>
+    <string name="cd_discovered_list">List of discovered Sonilink studios on your local Wi-Fi network</string>
+    <string name="cd_host_input">Studio IP address. Type the IP address shown in REAPER Sonilink, or select a discovered studio above.</string>
+    <string name="cd_code_input">6-digit manual pairing code displayed in the Sonilink plugin inside REAPER.</string>
+    <string name="cd_status_banner">Live connection status announcement</string>
+</resources>

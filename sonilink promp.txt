@@ -1,0 +1,131 @@
+Develop a professional, fully accessible REAPER audio plugin called Sonilink.
+Sonilink is an audio streaming plugin designed to allow users to stream their REAPER master output directly to a mobile phone, tablet, or another compatible device in real time.
+The plugin must be insertable directly into the REAPER Master Track as a VST3 plugin.
+Its primary purpose is to provide a simple, reliable, low-latency, high-quality wireless audio monitoring experience without requiring complicated configurations or inaccessible QR-code scanning.
+The application must be designed with accessibility as a core requirement, not as an additional feature.
+2. Main Functionality
+The plugin should:
+• 
+Capture the audio signal coming from the REAPER Master Track.
+The plugin must not interrupt, modify, or degrade the original REAPER master audio signal.
+3. Accessible Device Pairing
+QR codes must never be the only available pairing method.
+Since many visually impaired users cannot independently scan QR codes, implement several accessible alternatives.
+Primary pairing method: Manual pairing code
+1. 
+The user inserts Sonilink into the REAPER Master Track.
+Other pairing methods:
+• 
+Automatic discovery of Sonilink devices on the local network.
+All pairing codes must expire appropriately and should not expose the streaming server to unauthorized devices.
+4. REAPER Plugin Interface
+Create a clean, modern, professional interface.
+Suggested interface sections:
+Connection
+• 
+Start Streaming
+Audio Configuration
+• 
+Streaming Quality
+Monitoring
+• 
+Input Level
+Advanced Settings
+• 
+Automatic Device Discovery
+All controls must have meaningful accessible names, descriptions, roles, and current values.
+5. Accessibility Requirements
+Accessibility is one of the most important requirements of Sonilink.
+The plugin must be usable independently by blind and visually impaired musicians.
+Support:
+• 
+NVDA screen reader.
+Avoid custom-drawn controls that expose no accessibility information.
+Prefer native accessible controls wherever possible.
+Every interactive element must expose its name, role, state, and value through supported accessibility APIs.
+Provide keyboard shortcuts for common operations, but ensure they do not conflict with REAPER's existing shortcuts.
+6. Mobile Application
+Develop a companion mobile application for Android and iOS.
+The mobile application must provide:
+• 
+Accessible device discovery.
+Accessibility requirements:
+• 
+Full TalkBack support on Android.
+The application should open directly to a simple connection screen.
+7. Audio Streaming Architecture
+Design an efficient streaming architecture that minimizes latency and CPU usage.
+The plugin must:
+• 
+Process audio on REAPER's audio thread without blocking it.
+Evaluate appropriate audio transport protocols, including:
+• 
+WebRTC for real-time audio communication.
+Select the architecture based on latency, audio quality, mobile compatibility, network reliability, and implementation complexity.
+Provide configurable streaming quality presets:
+• 
+Low Bandwidth
+The audio stream must not create feedback loops or alter the original REAPER master output.
+8. Network and Security
+Sonilink should work primarily over a local Wi-Fi network.
+Implement:
+• 
+Secure pairing.
+Do not expose an unauthenticated streaming service to the public internet.
+Internet connectivity must not be required for ordinary local-network streaming.
+9. Connection Notifications
+Provide meaningful notifications for:
+• 
+Streaming server started.
+Notifications must be accessible to screen readers.
+Avoid repeatedly announcing the same status message.
+10. Technology and Development
+Choose a reliable development stack suitable for a professional audio plugin.
+Preferred considerations:
+• 
+C++ for the REAPER VST3 audio plugin.
+Investigate the REAPER extension and plugin SDK requirements before implementation.
+The final plugin must be installable and usable inside REAPER on Windows.
+Provide a properly packaged VST3 installer.
+The mobile application should be independently installable.
+11. Testing Requirements
+Test the following scenarios:
+1. 
+Insert Sonilink into the REAPER Master Track.
+Verify that the plugin does not introduce audible glitches, excessive CPU usage, or instability in REAPER.
+12. Development Approach
+Build Sonilink in clearly defined stages.
+Stage 1: Core Plugin
+• 
+Create the VST3 plugin.
+Stage 2: Network Pairing
+• 
+Implement local network discovery.
+Stage 3: Mobile Application
+• 
+Develop the Android companion application.
+Stage 4: Accessibility
+• 
+Complete NVDA testing.
+Stage 5: Advanced Features
+• 
+Multiple devices.
+Stage 6: Packaging and Release
+• 
+Build the Windows VST3 installer.
+13. Important Development Rules
+• 
+Do not create a mockup and present it as a working plugin.
+Build actual working functionality, test each development stage, and document limitations honestly.
+14. Final Product Identity
+Product Name: Sonilink
+Product Category: Accessible Real-Time Audio Streaming Plugin
+Host Application: REAPER
+Primary Platform: Windows
+Companion Platforms: Android and iOS
+Target Users:
+• 
+Blind and visually impaired musicians.
+Product Tagline:
+"Your Studio. Your Sound. Anywhere."
+The ultimate goal is to make Sonilink a professional, accessible, reliable, and easy-to-use audio streaming solution that allows musicians to hear their REAPER master output directly on their mobile devices without depending on inaccessible pairing methods.

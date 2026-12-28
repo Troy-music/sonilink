@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:id="@+id/txtTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/app_name"
+            android:textSize="28sp"
+            android:textStyle="bold"
+            android:accessibilityHeading="true" />
+
+        <TextView
+            android:id="@+id/txtTagline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:text="@string/tagline"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/txtStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="18dp"
+            android:padding="14dp"
+            android:background="#E8EEF5"
+            android:textColor="#102A43"
+            android:textSize="16sp"
+            android:text="@string/status_ready"
+            android:accessibilityLiveRegion="polite"
+            android:contentDescription="@string/cd_status_banner" />
+
+        <Button
+            android:id="@+id/btnDiscover"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginBottom="12dp"
+            android:text="@string/btn_discover"
+            android:textSize="16sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_discovered"
+            android:textStyle="bold"
+            android:textSize="15sp"
+            android:accessibilityHeading="true" />
+
+        <ListView
+            android:id="@+id/listServers"
+            android:layout_width="match_parent"
+            android:layout_height="150dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginBottom="16dp"
+            android:contentDescription="@string/cd_discovered_list" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_host"
+            android:textStyle="bold"
+            android:textSize="15sp"
+            android:labelFor="@+id/editHost" />
+
+        <EditText
+            android:id="@+id/editHost"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:layout_marginBottom="14dp"
+            android:hint="@string/hint_host"
+            android:inputType="textNoSuggestions"
+            android:importantForAutofill="no"
+            android:contentDescription="@string/cd_host_input" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_code"
+            android:textStyle="bold"
+            android:textSize="15sp"
+            android:labelFor="@+id/editCode" />
+
+        <EditText
+            android:id="@+id/editCode"
+            android:layout_width="match_parent"
+            android:layout_height="58dp"
+            android:layout_marginBottom="18dp"
+            android:hint="@string/hint_code"
+            android:inputType="number"
+            android:maxLength="6"
+            android:textSize="22sp"
+            android:letterSpacing="0.2"
+            android:importantForAutofill="no"
+            android:contentDescription="@string/cd_code_input" />
+
+        <Button
+            android:id="@+id/btnConnect"
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:text="@string/btn_connect"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+</ScrollView>

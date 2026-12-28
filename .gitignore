@@ -1,0 +1,9 @@
+# Build outputs & signing secrets
+build/
+dist/
+android/local.properties
+android/keystore.properties
+android/*.jks
+android/app/build/
+android/.gradle/
+deps/
